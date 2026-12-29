@@ -348,3 +348,66 @@ describe("pool picking", () => {
     });
   });
 });
+
+describe("configuration", () => {
+  test("initialRating sets the starting rating and keeps the default K", () => {
+    const player = elo({ initialRating: 1200 });
+    const [winner, loser] = player({}).wins({});
+
+    expect(winner.elo.rating).toBe(1216);
+    expect(loser.elo.rating).toBe(1184);
+  });
+
+  test("DMax limits the rating gap in both directions", () => {
+    const player = elo({ DMax: 200 });
+    const favorite = { elo: { rating: 1800 } };
+    const underdog = { elo: { rating: 1500 } };
+
+    expect(player(favorite).oddsAgainst(underdog)).toBeCloseTo(10 / 11);
+    expect(player(underdog).oddsAgainst(favorite)).toBeCloseTo(1 / 11);
+  });
+
+  test("kGenerator uses each player's match count before the game", () => {
+    const player = elo({
+      kGenerator: ({ matchCount }) => (matchCount === 0 ? 40 : 20),
+    });
+    const [returning] = player({}).ties({});
+    const [winner, loser] = player(returning).wins({});
+
+    expect(winner.elo.lastDelta).toBe(10);
+    expect(loser.elo.lastDelta).toBe(-20);
+  });
+
+  test("propsKey controls where ratings are stored, read and reset", () => {
+    const player = elo({ propsKey: "score" });
+    const foo = { a: 42, elo: "keep me" };
+    const [winner, loser] = player(foo).wins({});
+
+    expect(winner.score.rating).toBe(1516);
+    expect(loser.score.rating).toBe(1484);
+    expect(loser.elo).toBeUndefined();
+    expect(player(winner).oddsAgainst(loser)).toBeGreaterThan(0.5);
+    expect(player(winner).reset()).toEqual(foo);
+  });
+});
+
+describe("Pool.config", () => {
+  afterEach(() => {
+    Pool.config({});
+  });
+
+  test("applies the options to matches and odds in the pool", () => {
+    const pool = Pool.config({
+      initialRating: 1000,
+      DMax: 20,
+      kGenerator: () => 40,
+      propsKey: "score",
+    }).from([{}, {}]);
+
+    pool.player(0).wins(1);
+
+    expect(pool[0].score.rating).toBe(1020);
+    expect(pool[1].score.rating).toBe(980);
+    expect(pool.player(0).oddsAgainst(1)).toBeCloseTo(10 / 11);
+  });
+});
